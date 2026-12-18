@@ -84,55 +84,26 @@ pub async fn search_videos_partial(
 }
 
 async fn search_videos_query(state: &AppState, params: &SearchParams) -> Result<Vec<Video>, StatusCode> {
-    let videos = if let Some(ref q) = params.q {
-        sqlx::query_as::<_, Video>(
-            r#"SELECT id, title, filename, date_filmed, place, description,
-                      reel_number, digitised_by, duration_secs, file_size,
-                      created_at, updated_at
-               FROM videos
-               WHERE search_vector @@ plainto_tsquery('english', $1)
-               ORDER BY ts_rank(search_vector, plainto_tsquery('english', $1)) DESC, date_filmed NULLS LAST"#
-        )
-        .bind(q)
-        .fetch_all(&state.db)
-        .await
-    } else if let Some(pid) = params.person_id {
-        sqlx::query_as::<_, Video>(
-            r#"SELECT v.id, v.title, v.filename, v.date_filmed, v.place, v.description,
-                      v.reel_number, v.digitised_by, v.duration_secs, v.file_size,
-                      v.created_at, v.updated_at
-               FROM videos v
-               JOIN video_people vp ON vp.video_id = v.id
-               WHERE vp.person_id = $1
-               ORDER BY v.date_filmed NULLS LAST"#
-        )
-        .bind(pid)
-        .fetch_all(&state.db)
-        .await
-    } else if let Some(year) = params.year {
-        sqlx::query_as::<_, Video>(
-            r#"SELECT id, title, filename, date_filmed, place, description,
-                      reel_number, digitised_by, duration_secs, file_size,
-                      created_at, updated_at
-               FROM videos
-               WHERE EXTRACT(YEAR FROM date_filmed) = $1
-               ORDER BY date_filmed NULLS LAST"#
-        )
-        .bind(year as f64)
-        .fetch_all(&state.db)
-        .await
-    } else {
-        sqlx::query_as::<_, Video>(
-            r#"SELECT id, title, filename, date_filmed, place, description,
-                      reel_number, digitised_by, duration_secs, file_size,
-                      created_at, updated_at
-               FROM videos ORDER BY date_filmed NULLS LAST, created_at DESC"#
-        )
-        .fetch_all(&state.db)
-        .await
-    };
-
-    videos.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    // Every filter is optional and they combine, as the Films page implies.
+    sqlx::query_as::<_, Video>(
+        r#"SELECT id, title, filename, date_filmed, place, description,
+                  reel_number, digitised_by, duration_secs, file_size,
+                  created_at, updated_at
+           FROM videos v
+           WHERE ($1::text IS NULL OR search_vector @@ plainto_tsquery('english', $1))
+             AND ($2::uuid IS NULL OR EXISTS (
+                    SELECT 1 FROM video_people vp WHERE vp.video_id = v.id AND vp.person_id = $2))
+             AND ($3::int IS NULL OR EXTRACT(YEAR FROM date_filmed)::int = $3)
+           ORDER BY CASE WHEN $1::text IS NULL THEN 0
+                         ELSE ts_rank(search_vector, plainto_tsquery('english', $1)) END DESC,
+                    date_filmed NULLS LAST, created_at DESC"#
+    )
+    .bind(params.q.as_deref())
+    .bind(params.person_id)
+    .bind(params.year)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // ── Upload form ───────────────────────────────────────────────────────────────
