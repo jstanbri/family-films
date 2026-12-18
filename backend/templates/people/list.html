@@ -3,7 +3,7 @@
 {% block content %}
 <div style="display:flex; justify-content:space-between; align-items:baseline;">
   <h1>People</h1>
-  <a href="/people/new" role="button">+ Add Person</a>
+  {% if is_admin %}<a href="/people/new" role="button">+ Add Person</a>{% endif %}
 </div>
 
 {% if people %}
@@ -23,6 +23,7 @@
       <td>{{ p.relationship | default("—") }}</td>
       <td>{{ p.date_of_birth | default("—") }}</td>
       <td>
+        {% if is_admin %}
         <a href="/people/{{ p.id }}/edit">Edit</a>
         &ensp;
         <a href="#"
@@ -31,12 +32,13 @@
            hx-swap="outerHTML"
            hx-confirm="Remove {{ p.name }} from the archive?"
            style="color:var(--pico-del-color,#c0392b);">Delete</a>
+        {% endif %}
       </td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
 {% else %}
-<p><em>No people yet. <a href="/people/new">Add the first one.</a></em></p>
+<p><em>No people yet.{% if is_admin %} <a href="/people/new">Add the first one.</a>{% endif %}</em></p>
 {% endif %}
 {% endblock %}

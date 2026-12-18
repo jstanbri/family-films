@@ -9,12 +9,12 @@ path = "src/main.rs"
 
 [dependencies]
 axum = { version = "0.7", features = ["multipart"] }
-axum-extra = { version = "0.9", features = ["typed-header"] }
+axum-extra = { version = "0.9", features = ["typed-header", "cookie", "form"] }
 tokio = { version = "1", features = ["full"] }
 tower = "0.4"
-tower-http = { version = "0.5", features = ["fs", "cors", "trace", "set-header"] }
+tower-http = { version = "0.5", features = ["fs", "trace", "set-header"] }
 
-sqlx = { version = "0.7", features = ["runtime-tokio", "postgres", "uuid", "chrono", "migrate"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "postgres", "uuid", "chrono", "migrate"] }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -22,7 +22,7 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 
-minijinja = { version = "1", features = ["loader"] }
+minijinja = { version = "1", features = ["loader", "urlencode"] }
 minijinja-autoreload = "1"
 
 tokio-util = { version = "0.7", features = ["io"] }
@@ -34,6 +34,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 anyhow = "1"
 thiserror = "1"
+
+jsonwebtoken = "9"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+sha2 = "0.10"
+time = "0.3"
 
 [profile.release]
 opt-level = 3

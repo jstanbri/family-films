@@ -1,17 +1,18 @@
+mod auth;
 mod db;
 mod handlers;
 mod models;
 mod state;
 
 use axum::{
-    routing::get,
+    routing::{get, post},
     Router,
     extract::DefaultBodyLimit,
     http::HeaderValue,
 };
 use minijinja::Environment;
 use std::sync::Arc;
-use tower_http::{cors::CorsLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer};
+use tower_http::{set_header::SetResponseHeaderLayer, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use state::AppState;
@@ -30,6 +31,20 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "./videos".to_string());
     let bind_addr = std::env::var("BIND_ADDR")
         .unwrap_or_else(|_| "0.0.0.0:3000".to_string());
+
+    // Fail closed: with no auth config, serve nothing at all.
+    let auth = match auth::Auth::from_env() {
+        Ok(auth) => auth,
+        Err(missing) => {
+            tracing::error!("Auth is not configured, refusing all requests. Missing: {}", missing.join(", "));
+            let app = Router::new().fallback(|| async {
+                (axum::http::StatusCode::SERVICE_UNAVAILABLE, "Family Films is not configured yet.")
+            });
+            let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
+            axum::serve(listener, app).await?;
+            return Ok(());
+        }
+    };
 
     tokio::fs::create_dir_all(&videos_dir).await?;
 
@@ -52,6 +67,7 @@ async fn main() -> anyhow::Result<()> {
         db,
         templates: Arc::new(env),
         videos_dir,
+        auth,
     };
 
     let app = Router::new()
@@ -71,11 +87,20 @@ async fn main() -> anyhow::Result<()> {
         .route("/people/search",   get(handlers::people::search_people_partial))
         .route("/people/:id",      get(handlers::people::person_detail).delete(handlers::people::delete_person))
         .route("/people/:id/edit", get(handlers::people::edit_person_form).post(handlers::people::update_person))
+        .route("/videos/:id/tags", post(handlers::videos::update_tags))
+        .route("/login",           get(auth::login_page))
+        .route("/pending",         get(auth::pending_page))
+        .route("/auth/session",    post(auth::create_session))
+        .route("/auth/logout",     post(auth::logout))
+        .route("/admin",           get(auth::admin_page))
+        .route("/admin/users/:uid/approve", post(auth::approve))
+        .route("/admin/users/:uid/reject",  post(auth::reject))
+        // Must stay below every route: it guards all of them.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), auth::guard))
         .layer(SetResponseHeaderLayer::if_not_present(
             axum::http::header::HeaderName::from_static("ngrok-skip-browser-warning"),
             HeaderValue::from_static("true"),
         ))
-        .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in — Family Films</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+</head>
+<body>
+  <main class="container" style="max-width:420px; padding-top:20vh; text-align:center;">
+    <h1>🎞 Family Films</h1>
+    <p>This is a private archive. Sign in with Google to continue.</p>
+    <button id="signin" disabled>Sign in with Google</button>
+    <p id="error" role="alert" style="color:var(--pico-del-color);"></p>
+  </main>
+
+  <div id="config" hidden
+       data-api-key="{{ api_key }}"
+       data-auth-domain="{{ auth_domain }}"
+       data-project-id="{{ project_id }}"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, inMemoryPersistence, setPersistence }
+      from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+    const c = document.getElementById("config").dataset;
+    const auth = getAuth(initializeApp({ apiKey: c.apiKey, authDomain: c.authDomain, projectId: c.projectId }));
+    // Our own cookie is the session; Firebase doesn't need to remember anyone.
+    await setPersistence(auth, inMemoryPersistence);
+
+    const button = document.getElementById("signin");
+    const error = document.getElementById("error");
+    button.disabled = false;
+    button.addEventListener("click", async () => {
+      error.textContent = "";
+      button.disabled = true;
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        const { user } = await signInWithPopup(auth, provider);
+        const res = await fetch("/auth/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id_token: await user.getIdToken() }),
+        });
+        await signOut(auth);
+        if (!res.ok) throw new Error(`the server refused the sign-in (${res.status})`);
+        location.assign("/");
+      } catch (e) {
+        error.textContent = "Sign-in failed: " + e.message;
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

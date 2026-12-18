@@ -34,9 +34,13 @@
   <nav class="top-nav">
     <a href="/" class="brand">🎞 Family Films</a>
     <a href="/videos">All Films</a>
-    <a href="/videos/upload">Upload</a>
+    {% if is_admin %}<a href="/videos/upload">Upload</a>{% endif %}
     <a href="/people">People</a>
-    <a href="/people/new">Add Person</a>
+    {% if is_admin %}<a href="/people/new">Add Person</a>
+    <a href="/admin">Access</a>{% endif %}
+    <form method="post" action="/auth/logout" style="margin:0 0 0 auto;">
+      <button class="secondary outline" style="margin:0; padding:0.3rem 0.8rem; width:auto;">Sign out</button>
+    </form>
   </nav>
   <main class="container">
     {% block content %}{% endblock %}

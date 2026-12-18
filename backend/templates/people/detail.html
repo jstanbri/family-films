@@ -18,7 +18,9 @@
   </tbody>
 </table>
 
+{% if is_admin %}
 <p><a href="/people/{{ person.id }}/edit" role="button" class="secondary">Edit</a></p>
+{% endif %}
 
 <h2>Films featuring {{ person.name }}</h2>
 {% if videos %}

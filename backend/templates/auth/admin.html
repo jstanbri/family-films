@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Access — Family Films{% endblock %}
+{% block content %}
+<h1>Who can get in</h1>
+{% if users %}
+<table>
+  <thead><tr><th>Name</th><th>Email</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.name }}</td>
+      <td>{{ u.email }}</td>
+      <td>{{ "admin" if u.is_admin else u.status }}</td>
+      <td style="display:flex; gap:0.5rem;">
+        {% if not u.is_admin %}
+          {% if u.status != "approved" %}
+          <form method="post" action="/admin/users/{{ u.uid | urlencode }}/approve" style="margin:0;">
+            <button style="margin:0;">Approve</button>
+          </form>
+          {% endif %}
+          {% if u.status != "rejected" %}
+          <form method="post" action="/admin/users/{{ u.uid | urlencode }}/reject" style="margin:0;">
+            <button class="secondary" style="margin:0;">{{ "Revoke" if u.status == "approved" else "Reject" }}</button>
+          </form>
+          {% endif %}
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p><em>Nobody has signed in yet.</em></p>
+{% endif %}
+{% endblock %}

@@ -8,8 +8,8 @@
 </p>
 
 <p>
-  <a href="/videos/upload" role="button">Upload a Film</a>
-  &nbsp;
+  {% if is_admin %}<a href="/videos/upload" role="button">Upload a Film</a>
+  &nbsp;{% endif %}
   <a href="/videos" role="button" class="secondary">Browse All</a>
 </p>
 
@@ -28,6 +28,6 @@
   {% endfor %}
 </div>
 {% else %}
-<p><em>No films yet — <a href="/videos/upload">upload the first one</a>.</em></p>
+<p><em>No films yet{% if is_admin %} — <a href="/videos/upload">upload the first one</a>{% endif %}.</em></p>
 {% endif %}
 {% endblock %}

@@ -2,7 +2,9 @@ use axum::{
     extract::{Path, State, Form, Query},
     response::{Html, Redirect, IntoResponse},
     http::StatusCode,
+    Extension,
 };
+use crate::auth::CurrentUser;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -11,6 +13,7 @@ use crate::models::{CreatePerson, UpdatePerson, Person};
 
 pub async fn list_people(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
 ) -> Result<Html<String>, StatusCode> {
     let people = sqlx::query_as::<_, Person>(
         "SELECT id, name, relationship, date_of_birth, notes, created_at FROM people ORDER BY name"
@@ -21,7 +24,7 @@ pub async fn list_people(
 
     let tmpl = state.templates.get_template("people/list.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { people })
+    let html = tmpl.render(minijinja::context! { people, is_admin => user.is_admin })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
@@ -31,7 +34,7 @@ pub async fn new_person_form(
 ) -> Result<Html<String>, StatusCode> {
     let tmpl = state.templates.get_template("people/form.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { person => minijinja::Value::UNDEFINED })
+    let html = tmpl.render(minijinja::context! { person => minijinja::Value::UNDEFINED, is_admin => true })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
@@ -62,6 +65,7 @@ pub async fn create_person(
 
 pub async fn person_detail(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<Html<String>, StatusCode> {
     let person = sqlx::query_as::<_, Person>(
@@ -89,7 +93,7 @@ pub async fn person_detail(
 
     let tmpl = state.templates.get_template("people/detail.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { person, videos })
+    let html = tmpl.render(minijinja::context! { person, videos, is_admin => user.is_admin })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
@@ -109,7 +113,7 @@ pub async fn edit_person_form(
 
     let tmpl = state.templates.get_template("people/form.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { person })
+    let html = tmpl.render(minijinja::context! { person, is_admin => true })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
