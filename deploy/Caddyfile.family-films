@@ -1,0 +1,16 @@
+# Add to the Caddyfile that fronts the Pi (alongside the other sites).
+# Needs: router forwards 80/443 here, DNS for the name points at this IP.
+family-cine.zapto.org {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		-Server
+	}
+
+	# No Referrer-Policy / COOP header on purpose: Google's sign-in popup needs
+	# window.opener, and the app checks Sec-Fetch-Site, not Referer.
+	reverse_proxy family-films-app:3000
+}

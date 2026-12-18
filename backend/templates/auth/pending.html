@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Family Films</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+</head>
+<body>
+  <main class="container" style="max-width:480px; padding-top:20vh; text-align:center;">
+    <h1>🎞 Family Films</h1>
+    {% if rejected %}
+    <p>This account doesn't have access to the archive.</p>
+    {% else %}
+    <p>Thanks, you're signed in. James approves family members by hand, so your request is waiting for him. It's worth letting him know you've asked. Refresh this page once he's let you in.</p>
+    {% endif %}
+    <p><small>Signed in as {{ email }}</small></p>
+    <form method="post" action="/auth/logout"><button class="secondary">Sign out</button></form>
+  </main>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in — Family Films</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+</head>
+<body>
+  <main class="container" style="max-width:560px; padding-top:10vh; padding-bottom:4rem;">
+    <div style="text-align:center;">
+      <h1>🎞 Family Films</h1>
+      <p>A private archive of our digitised family cine films from the 1960s and 70s, with the narration recorded by Helen and Jeffrey.</p>
+      <button id="signin" disabled>Sign in with Google</button>
+      <p id="error" role="alert" style="color:var(--pico-del-color);"></p>
+    </div>
+
+    <article>
+      <header><strong>How getting in works</strong></header>
+      <ol>
+        <li><strong>Sign in with Google.</strong> Google only confirms who you are. We never see your password.</li>
+        <li><strong>First time? You'll be asked to wait.</strong> Family members are let in by hand, so James has to approve you once. You'll see a waiting page until he has, so it's worth letting him know you've asked. Refresh that page and you're in.</li>
+        <li><strong>Once approved</strong> you can browse and watch every film, search, and tag the people you recognise. Only James can upload, edit or delete.</li>
+      </ol>
+      <footer>
+        <small>We keep your name and email address, so James can tell who's asking, and a cookie that keeps you signed in for 30 days. Use <em>Sign out</em> in the menu bar whenever you like.</small>
+      </footer>
+    </article>
+  </main>
+
+  <div id="config" hidden
+       data-api-key="{{ api_key }}"
+       data-auth-domain="{{ auth_domain }}"
+       data-project-id="{{ project_id }}"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, inMemoryPersistence, setPersistence }
+      from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+    const c = document.getElementById("config").dataset;
+    const auth = getAuth(initializeApp({ apiKey: c.apiKey, authDomain: c.authDomain, projectId: c.projectId }));
+    // Our own cookie is the session; Firebase doesn't need to remember anyone.
+    await setPersistence(auth, inMemoryPersistence);
+
+    const button = document.getElementById("signin");
+    const error = document.getElementById("error");
+    button.disabled = false;
+    button.addEventListener("click", async () => {
+      error.textContent = "";
+      button.disabled = true;
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        const { user } = await signInWithPopup(auth, provider);
+        const res = await fetch("/auth/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id_token: await user.getIdToken() }),
+        });
+        await signOut(auth);
+        if (!res.ok) throw new Error(`the server refused the sign-in (${res.status})`);
+        location.assign("/");
+      } catch (e) {
+        error.textContent = "Sign-in failed: " + e.message;
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
