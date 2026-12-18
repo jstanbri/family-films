@@ -7,11 +7,25 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
 </head>
 <body>
-  <main class="container" style="max-width:420px; padding-top:20vh; text-align:center;">
-    <h1>🎞 Family Films</h1>
-    <p>This is a private archive. Sign in with Google to continue.</p>
-    <button id="signin" disabled>Sign in with Google</button>
-    <p id="error" role="alert" style="color:var(--pico-del-color);"></p>
+  <main class="container" style="max-width:560px; padding-top:10vh; padding-bottom:4rem;">
+    <div style="text-align:center;">
+      <h1>🎞 Family Films</h1>
+      <p>A private archive of our digitised family cine films from the 1960s and 70s, with the narration recorded by Helen and Jeffrey.</p>
+      <button id="signin" disabled>Sign in with Google</button>
+      <p id="error" role="alert" style="color:var(--pico-del-color);"></p>
+    </div>
+
+    <article>
+      <header><strong>How getting in works</strong></header>
+      <ol>
+        <li><strong>Sign in with Google.</strong> Google only confirms who you are. We never see your password.</li>
+        <li><strong>First time? You'll be asked to wait.</strong> Family members are let in by hand, so James has to approve you once. You'll see a waiting page until he has, so it's worth letting him know you've asked. Refresh that page and you're in.</li>
+        <li><strong>Once approved</strong> you can browse and watch every film, search, and tag the people you recognise. Only James can upload, edit or delete.</li>
+      </ol>
+      <footer>
+        <small>We keep your name and email address, so James can tell who's asking, and a cookie that keeps you signed in for 30 days. Use <em>Sign out</em> in the menu bar whenever you like.</small>
+      </footer>
+    </article>
   </main>
 
   <div id="config" hidden
