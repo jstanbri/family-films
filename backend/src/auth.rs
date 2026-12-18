@@ -37,6 +37,7 @@ pub struct Auth {
     jwks_url: String,
     http: reqwest::Client,
     keys: Mutex<Keys>,
+    notifier: Option<Arc<crate::notify::Notifier>>,
 }
 
 #[derive(Default)]
@@ -78,7 +79,10 @@ impl Auth {
             jwks_url = url;
         }
 
+        let notifier = crate::notify::Notifier::from_env(&public_origin, &admin_email);
+
         Ok(Arc::new(Self {
+            notifier,
             project_id,
             api_key,
             auth_domain,
@@ -314,15 +318,17 @@ pub async fn create_session(
     let initial = if state.auth.is_admin(&claims.email) { "approved" } else { "pending" };
     let mut tx = state.db.begin().await.map_err(internal)?;
     // Signing in again never changes an existing approval or rejection.
-    sqlx::query(
+    // xmax is 0 only for a freshly inserted row, i.e. their very first sign-in.
+    let first_time: bool = sqlx::query_scalar(
         "INSERT INTO users (uid, email, name, status) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (uid) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name",
+         ON CONFLICT (uid) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name
+         RETURNING (xmax = 0)",
     )
     .bind(&claims.sub)
     .bind(claims.email.to_lowercase())
     .bind(&claims.name)
     .bind(initial)
-    .execute(&mut *tx).await.map_err(internal)?;
+    .fetch_one(&mut *tx).await.map_err(internal)?;
 
     sqlx::query("DELETE FROM sessions WHERE expires_at <= NOW()")
         .execute(&mut *tx).await.map_err(internal)?;
@@ -337,6 +343,12 @@ pub async fn create_session(
     .bind(SESSION_DAYS as i32)
     .execute(&mut *tx).await.map_err(internal)?;
     tx.commit().await.map_err(internal)?;
+
+    if first_time && initial == "pending" {
+        if let Some(n) = &state.auth.notifier {
+            n.new_signup(&claims.name, &claims.email);
+        }
+    }
 
     let cookie = Cookie::build((COOKIE_NAME, token))
         .path("/")

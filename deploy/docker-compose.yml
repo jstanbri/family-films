@@ -1,0 +1,63 @@
+# Production stack for the Raspberry Pi. Nothing here publishes a port:
+# the only way in is through Caddy, over the shared `familyfilms_web` network.
+#
+#   docker network create familyfilms_web      (once)
+#   docker compose up -d
+name: familyfilms
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: family-films-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    # The Pi has under 1GB of RAM and shares it with other services.
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=20"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: family-films:arm64
+    container_name: family-films-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      VIDEOS_DIR: /app/videos
+      MIGRATIONS_DIR: /app/migrations
+      BIND_ADDR: 0.0.0.0:3000
+      RUST_LOG: family_films=info
+    volumes:
+      - ./videos:/app/videos
+    user: "1000:1000"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 300m
+    # internal: the database. web: Caddy in, and out to Google (sign-in keys) and SMTP.
+    networks: [internal, web]
+
+networks:
+  internal:
+    internal: true
+  web:
+    external: true
+    name: familyfilms_web
+
+volumes:
+  pgdata:

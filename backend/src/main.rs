@@ -1,6 +1,7 @@
 mod auth;
 mod db;
 mod handlers;
+mod notify;
 mod models;
 mod state;
 
