@@ -1,3 +1,4 @@
+mod assets;
 mod auth;
 mod db;
 mod handlers;
@@ -90,6 +91,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/people/:id/edit", get(handlers::people::edit_person_form).post(handlers::people::update_person))
         .route("/videos/:id/tags", post(handlers::videos::update_tags))
         .route("/login",           get(auth::login_page))
+        .route("/assets/:name",    get(assets::asset))
+        .route("/favicon.ico",     get(assets::favicon_ico))
         .route("/pending",         get(auth::pending_page))
         .route("/auth/session",    post(auth::create_session))
         .route("/auth/logout",     post(auth::logout))

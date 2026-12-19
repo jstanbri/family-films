@@ -31,6 +31,7 @@ RUN mkdir src && echo "fn main() {}" > src/main.rs \
 
 # Build the real app
 COPY src ./src
+COPY assets ./assets
 COPY templates ./templates
 RUN touch src/main.rs \
     && cargo build --release --target "$(cat /rust-target)" \

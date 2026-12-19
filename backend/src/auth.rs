@@ -1,4 +1,4 @@
-//! Firebase (Google) sign-in, server-side sessions, and per-route access control.
+//! Firebase sign-in (Google, GitHub), server-side sessions, and per-route access control.
 //!
 //! Firebase only proves who someone is. Whether they get in is decided here,
 //! from the `users` table, on every request, so a revoke takes effect at once.
@@ -34,6 +34,8 @@ pub struct Auth {
     auth_domain: String,
     admin_email: String,
     public_origin: String,
+    /// Short names ("google", "github") of the enabled sign-in methods.
+    providers: Vec<&'static str>,
     jwks_url: String,
     http: reqwest::Client,
     keys: Mutex<Keys>,
@@ -80,9 +82,11 @@ impl Auth {
         }
 
         let notifier = crate::notify::Notifier::from_env(&public_origin, &admin_email);
+        let providers = parse_providers(&std::env::var("SIGN_IN_PROVIDERS").unwrap_or_default());
 
         Ok(Arc::new(Self {
             notifier,
+            providers,
             project_id,
             api_key,
             auth_domain,
@@ -138,10 +142,44 @@ impl Auth {
         let now = chrono::Utc::now().timestamp();
         anyhow::ensure!(!claims.sub.is_empty(), "empty subject");
         anyhow::ensure!(claims.iat <= now + 30 && claims.auth_time <= now + 30, "issued in the future");
-        anyhow::ensure!(claims.email_verified && !claims.email.is_empty(), "email not verified");
-        anyhow::ensure!(claims.firebase.sign_in_provider == "google.com", "not a Google sign-in");
+        anyhow::ensure!(!claims.email.is_empty(), "the account has no email address");
+        let provider = claims.firebase.sign_in_provider.as_str();
+        anyhow::ensure!(
+            self.providers.iter().any(|p| provider_id(p) == provider),
+            "sign-in method {provider} is not enabled"
+        );
+        // Admin is whoever owns ADMIN_EMAIL, so never trust an unconfirmed address.
+        anyhow::ensure!(claims.email_verified, "email not verified");
         Ok(claims)
     }
+}
+
+/// Firebase's name for each sign-in method we know how to offer.
+fn provider_id(short: &str) -> &'static str {
+    match short {
+        "google" => "google.com",
+        "github" => "github.com",
+        _ => "",
+    }
+}
+
+/// `SIGN_IN_PROVIDERS=google,github` → the known ones, in the order given.
+/// Unset means Google only. Unknown names are dropped.
+fn parse_providers(list: &str) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for name in list.split(',').map(|s| s.trim().to_lowercase()) {
+        let known = ["google", "github"].into_iter().find(|k| *k == name);
+        match known {
+            Some(k) if !out.contains(&k) => out.push(k),
+            Some(_) => {}
+            None if name.is_empty() => {}
+            None => tracing::warn!("Ignoring unknown SIGN_IN_PROVIDERS entry {name:?}"),
+        }
+    }
+    if out.is_empty() {
+        out.push("google");
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -177,7 +215,7 @@ fn required_access(method: &Method, route: Option<&str>) -> Access {
     let read = method == Method::GET || method == Method::HEAD;
     let Some(route) = route else { return Access::Admin };
     match route {
-        "/login" | "/pending" if read => Access::Public,
+        "/login" | "/pending" | "/assets/:name" | "/favicon.ico" if read => Access::Public,
         "/auth/session" | "/auth/logout" if method == Method::POST => Access::Public,
         "/" | "/videos" | "/videos/search" | "/videos/:id" | "/videos/:id/stream"
         | "/people" | "/people/search" | "/people/:id" if read => Access::Member,
@@ -258,7 +296,10 @@ pub async fn guard(
 }
 
 fn private(mut response: Response) -> Response {
-    response.headers_mut().insert(header::CACHE_CONTROL, "private, no-store".parse().unwrap());
+    // Public static assets set their own caching; everything else is never cached.
+    if !response.headers().contains_key(header::CACHE_CONTROL) {
+        response.headers_mut().insert(header::CACHE_CONTROL, "private, no-store".parse().unwrap());
+    }
     response
 }
 
@@ -282,6 +323,7 @@ pub async fn login_page(State(state): State<AppState>) -> Result<Html<String>, S
     let a = &state.auth;
     render(&state, "auth/login.html", minijinja::context! {
         api_key => a.api_key, auth_domain => a.auth_domain, project_id => a.project_id,
+        providers => a.providers,
     })
 }
 
@@ -320,14 +362,17 @@ pub async fn create_session(
     // Signing in again never changes an existing approval or rejection.
     // xmax is 0 only for a freshly inserted row, i.e. their very first sign-in.
     let first_time: bool = sqlx::query_scalar(
-        "INSERT INTO users (uid, email, name, status) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (uid) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name
+        "INSERT INTO users (uid, email, name, status, provider)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (uid) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name,
+             provider = EXCLUDED.provider
          RETURNING (xmax = 0)",
     )
     .bind(&claims.sub)
     .bind(claims.email.to_lowercase())
     .bind(&claims.name)
     .bind(initial)
+    .bind(&claims.firebase.sign_in_provider)
     .fetch_one(&mut *tx).await.map_err(internal)?;
 
     sqlx::query("DELETE FROM sessions WHERE expires_at <= NOW()")
@@ -379,6 +424,7 @@ struct UserRow {
     email: String,
     name: String,
     status: String,
+    provider: String,
     is_admin: bool,
 }
 
@@ -387,7 +433,7 @@ pub async fn admin_page(
     Extension(user): Extension<CurrentUser>,
 ) -> Result<Html<String>, StatusCode> {
     let users = sqlx::query_as::<_, UserRow>(
-        "SELECT uid, email, name, status, email = $1 AS is_admin FROM users
+        "SELECT uid, email, name, status, provider, email = $1 AS is_admin FROM users
          ORDER BY (status = 'pending') DESC, created_at DESC",
     )
     .bind(&state.auth.admin_email)
@@ -423,13 +469,16 @@ async fn set_status(state: &AppState, uid: &str, status: &str) -> Result<Redirec
 
 #[cfg(test)]
 mod tests {
-    use super::{required_access, Access::*};
+    use super::{parse_providers, required_access, Access::*};
     use axum::http::Method;
 
     #[test]
     fn route_policy() {
         let cases = [
             (Method::GET, Some("/login"), Public),
+            (Method::GET, Some("/assets/:name"), Public),
+            (Method::HEAD, Some("/favicon.ico"), Public),
+            (Method::POST, Some("/assets/:name"), Admin),
             (Method::POST, Some("/auth/session"), Public),
             (Method::GET, Some("/"), Member),
             (Method::GET, Some("/videos/:id/stream"), Member),
@@ -449,5 +498,12 @@ mod tests {
         for (method, route, expected) in cases {
             assert_eq!(required_access(&method, route), expected, "{method} {route:?}");
         }
+    }
+
+    #[test]
+    fn provider_list() {
+        assert_eq!(parse_providers(""), ["google"]);
+        assert_eq!(parse_providers("github, Google ,github,nonsense"), ["github", "google"]);
+        assert_eq!(parse_providers("nonsense"), ["google"]);
     }
 }
