@@ -1,16 +1,18 @@
 use axum::{
     extract::{Path, State, Multipart, Query},
+    Extension,
     response::{Html, Redirect, IntoResponse},
     http::{StatusCode, HeaderMap, header},
     body::Body,
 };
 use tokio::fs::File;
-use tokio::io::{AsyncSeekExt, AsyncReadExt};
+use tokio::io::{AsyncSeekExt, AsyncReadExt, AsyncWriteExt};
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 use std::path::PathBuf;
 use std::io::SeekFrom;
 
+use crate::auth::CurrentUser;
 use crate::state::AppState;
 use crate::models::{SearchParams, Video, Person};
 
@@ -18,6 +20,7 @@ use crate::models::{SearchParams, Video, Person};
 
 pub async fn index(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
 ) -> Result<Html<String>, StatusCode> {
     let video_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM videos")
         .fetch_one(&state.db)
@@ -41,7 +44,7 @@ pub async fn index(
 
     let tmpl = state.templates.get_template("index.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { video_count, people_count, recent_videos })
+    let html = tmpl.render(minijinja::context! { video_count, people_count, recent_videos, is_admin => user.is_admin })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
@@ -50,6 +53,7 @@ pub async fn index(
 
 pub async fn list_videos(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Query(params): Query<SearchParams>,
 ) -> Result<Html<String>, StatusCode> {
     let videos = search_videos_query(&state, &params).await?;
@@ -62,7 +66,7 @@ pub async fn list_videos(
 
     let tmpl = state.templates.get_template("videos/list.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { videos, all_people, params })
+    let html = tmpl.render(minijinja::context! { videos, all_people, params, is_admin => user.is_admin })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
@@ -80,55 +84,26 @@ pub async fn search_videos_partial(
 }
 
 async fn search_videos_query(state: &AppState, params: &SearchParams) -> Result<Vec<Video>, StatusCode> {
-    let videos = if let Some(ref q) = params.q {
-        sqlx::query_as::<_, Video>(
-            r#"SELECT id, title, filename, date_filmed, place, description,
-                      reel_number, digitised_by, duration_secs, file_size,
-                      created_at, updated_at
-               FROM videos
-               WHERE search_vector @@ plainto_tsquery('english', $1)
-               ORDER BY ts_rank(search_vector, plainto_tsquery('english', $1)) DESC, date_filmed NULLS LAST"#
-        )
-        .bind(q)
-        .fetch_all(&state.db)
-        .await
-    } else if let Some(pid) = params.person_id {
-        sqlx::query_as::<_, Video>(
-            r#"SELECT v.id, v.title, v.filename, v.date_filmed, v.place, v.description,
-                      v.reel_number, v.digitised_by, v.duration_secs, v.file_size,
-                      v.created_at, v.updated_at
-               FROM videos v
-               JOIN video_people vp ON vp.video_id = v.id
-               WHERE vp.person_id = $1
-               ORDER BY v.date_filmed NULLS LAST"#
-        )
-        .bind(pid)
-        .fetch_all(&state.db)
-        .await
-    } else if let Some(year) = params.year {
-        sqlx::query_as::<_, Video>(
-            r#"SELECT id, title, filename, date_filmed, place, description,
-                      reel_number, digitised_by, duration_secs, file_size,
-                      created_at, updated_at
-               FROM videos
-               WHERE EXTRACT(YEAR FROM date_filmed) = $1
-               ORDER BY date_filmed NULLS LAST"#
-        )
-        .bind(year as f64)
-        .fetch_all(&state.db)
-        .await
-    } else {
-        sqlx::query_as::<_, Video>(
-            r#"SELECT id, title, filename, date_filmed, place, description,
-                      reel_number, digitised_by, duration_secs, file_size,
-                      created_at, updated_at
-               FROM videos ORDER BY date_filmed NULLS LAST, created_at DESC"#
-        )
-        .fetch_all(&state.db)
-        .await
-    };
-
-    videos.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    // Every filter is optional and they combine, as the Films page implies.
+    sqlx::query_as::<_, Video>(
+        r#"SELECT id, title, filename, date_filmed, place, description,
+                  reel_number, digitised_by, duration_secs, file_size,
+                  created_at, updated_at
+           FROM videos v
+           WHERE ($1::text IS NULL OR search_vector @@ plainto_tsquery('english', $1))
+             AND ($2::uuid IS NULL OR EXISTS (
+                    SELECT 1 FROM video_people vp WHERE vp.video_id = v.id AND vp.person_id = $2))
+             AND ($3::int IS NULL OR EXTRACT(YEAR FROM date_filmed)::int = $3)
+           ORDER BY CASE WHEN $1::text IS NULL THEN 0
+                         ELSE ts_rank(search_vector, plainto_tsquery('english', $1)) END DESC,
+                    date_filmed NULLS LAST, created_at DESC"#
+    )
+    .bind(params.q.as_deref())
+    .bind(params.person_id)
+    .bind(params.year)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // ── Upload form ───────────────────────────────────────────────────────────────
@@ -145,7 +120,7 @@ pub async fn upload_form(
 
     let tmpl = state.templates.get_template("videos/form.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { all_people, video => minijinja::Value::UNDEFINED })
+    let html = tmpl.render(minijinja::context! { all_people, video => minijinja::Value::UNDEFINED, is_admin => true })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
@@ -163,22 +138,21 @@ pub async fn upload_video(
     let mut reel_number: Option<String> = None;
     let mut digitised_by: Option<String> = None;
     let mut person_ids: Vec<String> = Vec::new();
-    let mut saved_filename: Option<String> = None;
+    let mut upload: Option<PendingFile> = None;
     let mut file_size: Option<i64> = None;
 
     while let Some(field) = multipart.next_field().await.map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))? {
         let name = field.name().unwrap_or("").to_string();
         match name.as_str() {
+            "file" if upload.is_some() => return Err((StatusCode::BAD_REQUEST, "Only one file per upload".into())),
             "file" => {
                 let original_name = field.file_name().unwrap_or("video.mp4").to_string();
                 let ext = std::path::Path::new(&original_name)
                     .extension().and_then(|e| e.to_str()).unwrap_or("mp4");
                 let unique_name = format!("{}.{}", Uuid::new_v4(), ext);
-                let dest = PathBuf::from(&state.videos_dir).join(&unique_name);
-                let data = field.bytes().await.map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-                file_size = Some(data.len() as i64);
-                tokio::fs::write(&dest, &data).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                saved_filename = Some(unique_name);
+                let (pending, size) = stream_to_disk(field, &state.videos_dir, unique_name).await?;
+                file_size = Some(size);
+                upload = Some(pending);
             }
             "title"        => title = field.text().await.unwrap_or_default(),
             "date_filmed"  => date_filmed = Some(field.text().await.unwrap_or_default()),
@@ -194,7 +168,7 @@ pub async fn upload_video(
         }
     }
 
-    let filename = saved_filename.ok_or((StatusCode::BAD_REQUEST, "No file uploaded".into()))?;
+    let mut upload = upload.ok_or((StatusCode::BAD_REQUEST, "No file uploaded".into()))?;
 
     let dob = date_filmed
         .filter(|s| !s.is_empty())
@@ -208,7 +182,7 @@ pub async fn upload_video(
            RETURNING id"#
     )
     .bind(&title)
-    .bind(&filename)
+    .bind(&upload.filename)
     .bind(dob)
     .bind(place.filter(|s| !s.is_empty()))
     .bind(description.filter(|s| !s.is_empty()))
@@ -219,6 +193,7 @@ pub async fn upload_video(
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    upload.keep = true;
     let video_id = row.0;
 
     for pid_str in person_ids {
@@ -236,10 +211,44 @@ pub async fn upload_video(
     Ok(Redirect::to(&format!("/videos/{}", video_id)))
 }
 
+/// An uploaded file that is removed again unless the upload completes.
+struct PendingFile {
+    path: PathBuf,
+    filename: String,
+    keep: bool,
+}
+
+impl Drop for PendingFile {
+    fn drop(&mut self) {
+        if !self.keep {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Writes the field to disk chunk by chunk, so memory use doesn't scale with file size.
+async fn stream_to_disk(
+    mut field: axum::extract::multipart::Field<'_>,
+    dir: &str,
+    filename: String,
+) -> Result<(PendingFile, i64), (StatusCode, String)> {
+    let internal = |e: std::io::Error| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    let pending = PendingFile { path: PathBuf::from(dir).join(&filename), filename, keep: false };
+    let mut file = File::create(&pending.path).await.map_err(internal)?;
+    let mut size: i64 = 0;
+    while let Some(chunk) = field.chunk().await.map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))? {
+        file.write_all(&chunk).await.map_err(internal)?;
+        size += chunk.len() as i64;
+    }
+    file.sync_all().await.map_err(internal)?;
+    Ok((pending, size))
+}
+
 // ── Video detail ──────────────────────────────────────────────────────────────
 
 pub async fn video_detail(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<Html<String>, StatusCode> {
     let video = sqlx::query_as::<_, Video>(
@@ -264,9 +273,17 @@ pub async fn video_detail(
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
+    let all_people = sqlx::query_as::<_, Person>(
+        "SELECT id, name, relationship, date_of_birth, notes, created_at FROM people ORDER BY name"
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let tagged_ids: Vec<Uuid> = people.iter().map(|p| p.id).collect();
+
     let tmpl = state.templates.get_template("videos/detail.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { video, people })
+    let html = tmpl.render(minijinja::context! { video, people, all_people, tagged_ids, is_admin => user.is_admin })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
@@ -384,7 +401,7 @@ pub async fn edit_video_form(
 
     let tmpl = state.templates.get_template("videos/edit.html")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let html = tmpl.render(minijinja::context! { video, all_people, tagged_id_strings })
+    let html = tmpl.render(minijinja::context! { video, all_people, tagged_id_strings, is_admin => true })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Html(html))
 }
@@ -461,6 +478,39 @@ pub async fn update_video(
         }
     }
 
+    Ok(Redirect::to(&format!("/videos/{}", id)))
+}
+
+// ── Tag people (any approved user) ────────────────────────────────────────────
+
+#[derive(serde::Deserialize)]
+pub struct TagForm {
+    #[serde(default)]
+    person_ids: Vec<Uuid>,
+}
+
+pub async fn update_tags(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    axum_extra::extract::Form(form): axum_extra::extract::Form<TagForm>,
+) -> Result<Redirect, StatusCode> {
+    let err = |_| StatusCode::INTERNAL_SERVER_ERROR;
+    let mut tx = state.db.begin().await.map_err(err)?;
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM videos WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx).await.map_err(err)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    sqlx::query("DELETE FROM video_people WHERE video_id = $1")
+        .bind(id)
+        .execute(&mut *tx).await.map_err(err)?;
+    sqlx::query(
+        "INSERT INTO video_people (video_id, person_id)
+         SELECT $1, id FROM people WHERE id = ANY($2)"
+    )
+    .bind(id)
+    .bind(&form.person_ids)
+    .execute(&mut *tx).await.map_err(err)?;
+    tx.commit().await.map_err(err)?;
     Ok(Redirect::to(&format!("/videos/{}", id)))
 }
 

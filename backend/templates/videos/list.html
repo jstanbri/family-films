@@ -35,7 +35,7 @@
              hx-include="[name='q'],[name='person_id']">
     </label>
     <div>
-      <a href="/videos/upload" role="button">+ Upload</a>
+      {% if is_admin %}<a href="/videos/upload" role="button">+ Upload</a>{% endif %}
     </div>
   </div>
 </form>

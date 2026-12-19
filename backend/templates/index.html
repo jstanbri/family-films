@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Dashboard — Family Films{% endblock %}
+{% block title %}Home — Family Films{% endblock %}
 {% block content %}
 <h1>Family Films Archive</h1>
 <p>
@@ -8,13 +8,19 @@
 </p>
 
 <p>
-  <a href="/videos/upload" role="button">Upload a Film</a>
-  &nbsp;
-  <a href="/videos" role="button" class="secondary">Browse All</a>
+  <a href="/videos" role="button">Browse all films</a>
+  {% if is_admin %}&nbsp;<a href="/videos/upload" role="button" class="secondary">Upload a film</a>{% endif %}
 </p>
 
+<article>
+  <header><strong>About this archive</strong></header>
+  <p>The year of COVID, 2020, having some time on his hands, James Stanbridge and Elizabeth Walker purchased a cine → digital machine to finally do something with the miles of cine film their father had taken in the 1960s and 1970s of various family events.</p>
+  <p>Having digitised these films, in a prescient move, Helen and Jeffrey Stanbridge were invited to sit with the silent movies and narrate what was a very personal archive, which they duly did, with Jeffrey going on to die just the next year.</p>
+  <p>Moving forward to 2026 and James has stitched together the narration with the movies. There have been no attempts to improve or alter the original cine films, as they are believed to be more authentic in this close to original presentation. We would typically watch them on a slightly oatmeal, textured wall paper via a projector, and this is much clearer than that was!</p>
+</article>
+
 {% if recent_videos %}
-<h2>Recently Added</h2>
+<h2>Recently added</h2>
 <div class="card-grid">
   {% for v in recent_videos %}
   <div class="video-card">
@@ -28,6 +34,35 @@
   {% endfor %}
 </div>
 {% else %}
-<p><em>No films yet — <a href="/videos/upload">upload the first one</a>.</em></p>
+<p><em>No films yet{% if is_admin %} — <a href="/videos/upload">upload the first one</a>{% endif %}.</em></p>
+{% endif %}
+
+<h2>How to use the archive</h2>
+
+<h3>Watching</h3>
+<p>Open any film from <a href="/videos">All Films</a> and press play. You can skip around in it; it doesn't need to download first.</p>
+
+<h3>Searching</h3>
+<p>The <a href="/videos">Films</a> page has live search across title, place, description, reel number and who digitised it, so results update as you type. Search matches whole words, so try <em>wedding</em> rather than <em>wedd</em>. You can also filter by person or year, and combine the three.</p>
+
+<h3>Tagging people</h3>
+<p>On any film's page, open <strong>Tag people</strong>, tick everyone you recognise and press <strong>Save tags</strong>. Each person's page then lists every film they appear in. If someone is missing from the list, ask James to add them.</p>
+
+{% if is_admin %}
+<h3>Uploading films <small>(admin)</small></h3>
+<ol>
+  <li>Choose <a href="/videos/upload"><strong>Upload</strong></a> in the menu bar.</li>
+  <li>Choose your mp4 or mov file.</li>
+  <li>Fill in the title, date, place, reel number and who digitised it.</li>
+  <li>Tick the people who appear in the film.</li>
+  <li>Press <strong>Upload Film</strong>.</li>
+</ol>
+<p>Uploaded files are kept in the <code>video_data</code> Docker volume, so they survive restarts. Use <strong>Edit details</strong> on a film's page to correct anything afterwards.</p>
+
+<h3>Adding people <small>(admin)</small></h3>
+<p>Go to <a href="/people/new"><strong>Add Person</strong></a> and enter their name, relationship (e.g. <em>Mother</em>, <em>Grandfather</em>, <em>Family friend</em>), date of birth and any notes.</p>
+
+<h3>Letting family in <small>(admin)</small></h3>
+<p>New people sign in with Google and wait on an approval page. Open <a href="/admin"><strong>Access</strong></a> to approve them, or to revoke someone later; it takes effect straight away.</p>
 {% endif %}
 {% endblock %}
