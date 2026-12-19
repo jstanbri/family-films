@@ -51,6 +51,13 @@ Open [localhost](http://localhost:3000)
 
 ## Usage
 
+### ChangeLog
+The year of COVID, 2020, having some time on his hands, James Stanbridge and Elizabeth Walker purchased a cine -> digital machine to finally do something with the miles of cine film their father had taken in the 1960s and 1970s of various family events.
+
+Having digitised these films, in a precient move, Helen and Jeffrey Stanbridge were invited to sit with the silent movies and narrate what was a very personal archive, which they duly did, with Jeffrey going on to die just the next year.
+
+Moving forward to 2026 and James has stitched together the narration with the movies. There have been no attempts to improve or alter the original cine films, as they are beleived to be more authentic in this close to original presentation. We would typically watch them on a slightligh oatmeal, textured wall paper via a projector, and this is much clearer than that was!
+
 ### Uploading Films
 
 1. Navigate to **Upload** in the nav bar
